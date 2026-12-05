@@ -55,8 +55,28 @@ class App(tk.Tk):
         self._layout()
         self.refresh_ports()
         self.preview()
+        self._fit_initial_window()
         self._poll_job = self.after(50, self.poll)
         self.protocol("WM_DELETE_WINDOW", self.close)
+
+    def _fit_initial_window(self):
+        """Measure the wrapped layout before choosing the initial window height."""
+        screen_width = self.winfo_screenwidth()
+        screen_height = self.winfo_screenheight()
+        available_width = max(1, screen_width - 80)
+        available_height = max(1, screen_height - 120)
+        self.minsize(min(420, available_width), min(360, available_height))
+        width = min(1440, available_width)
+        self.geometry(f"{width}x{min(940, available_height)}")
+        # FlowFrame wrapping and responsive panels must settle at the chosen
+        # width before their requested height is meaningful.
+        self.update_idletasks()
+        footer_height = self.winfo_height() - self.page.winfo_height()
+        height = min(available_height, max(360, self.page.content.winfo_reqheight() + footer_height))
+        x = max(0, (screen_width - width) // 2)
+        y = max(0, (screen_height - height) // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
+        self.update_idletasks()
 
     def _theme(self):
         s = ttk.Style(self)
@@ -118,14 +138,29 @@ class App(tk.Tk):
                            foreground=ACCENT))
         self.stats = tk.StringVar(value="TX 0   /   RX 0   /   CRC errors 0")
         self.wrapped_label(content, textvariable=self.stats, background=BG, foreground=MUTED).pack(fill="x", padx=18)
-        link_card = self.card(content, "01   Communication link")
-        link_card.pack(fill="x", padx=16, pady=12)
+        setup = ttk.Frame(content)
+        setup.pack(fill="x", padx=16, pady=12)
+        setup.columnconfigure(0, weight=1, uniform="setup")
+        setup.columnconfigure(1, weight=2, uniform="setup")
+        mission = self.card(setup, "00   Mission configuration")
+        mission.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        row = FlowFrame(mission, style="Card.TFrame", item_anchor="s")
+        row.pack(fill="x")
+        self.pus_box = self.field(row, "pus", "PUS variant · required", "Please select…", list(PUS_VARIANTS), 16)
+        self.pus_box.bind("<<ComboboxSelected>>", self.select_pus)
+        self.mission_button = ttk.Button(row, text="Mission settings…", command=self.profile_dialog,
+                                        state="disabled")
+        row.add(self.mission_button)
+        self.profile_label = tk.StringVar(value="Choose a PUS variant before connecting.")
+        self.wrapped_label(mission, textvariable=self.profile_label, style="Muted.TLabel").pack(fill="x", pady=(6, 0))
+        link_card = self.card(setup, "01   Communication link")
+        link_card.grid(row=0, column=1, sticky="nsew")
         row = FlowFrame(link_card, style="Card.TFrame", item_anchor="s")
         row.pack(fill="x")
         self.transport_box = self.field(row, "transport", "Transport", "Serial",
                                         ["Serial", "TCP"], 17)
         self.transport_box.bind("<<ComboboxSelected>>", self.select_transport)
-        self.connect_button = ttk.Button(row, text="Connect", style="Accent.TButton", command=self.toggle_connection)
+        self.connect_button = ttk.Button(row, text="Connect", style="Accent.TButton", command=self.toggle_connection, state="disabled")
         row.add(self.connect_button)
         self.link_status = tk.StringVar(value="● Disconnected")
         row.add(ttk.Label(row, textvariable=self.link_status, foreground=ACCENT, wraplength=250))
@@ -178,15 +213,16 @@ class App(tk.Tk):
         right.grid(row=0, column=1, sticky="nsew")
         row = FlowFrame(left, style="Card.TFrame")
         row.pack(fill="x")
-        self.field(row, "apid", "APID", 85, width=8)
+        self.apid_entry = self.field(row, "apid", "APID · required", "", width=8)
+        self.apid_hint = ttk.Label(self.apid_entry, text="APID", foreground=MUTED, background=BG)
+        self.apid_hint.place(x=6, rely=0.5, anchor="w")
+        self.apid_hint.bind("<Button-1>", lambda _: self.apid_entry.focus_set())
         self.field(row, "seq", "Sequence", 0, width=8)
         self.field(row, "source", "Source ID", 0, width=8)
         row = FlowFrame(left, style="Card.TFrame")
         row.pack(fill="x")
-        self.pus_box = self.field(row, "pus", "PUS variant", self.profile.name, list(PUS_VARIANTS), 14)
-        self.pus_box.bind("<<ComboboxSelected>>", self.select_pus)
         self.field(row, "service", "Service", 17, width=8)
-        self.field(row, "subtype", "Subtype", 1, width=8)
+        self.field(row, "subtype", "Subservice", 1, width=8)
         ttk.Label(left, text="Requested success acknowledgements", style="Muted.TLabel").pack(anchor="w", pady=(12, 4))
         row = FlowFrame(left, style="Card.TFrame")
         row.pack(fill="x")
@@ -218,10 +254,6 @@ class App(tk.Tk):
         self.send_button = ttk.Button(row, text="Send TC →", style="Accent.TButton", command=self.send, state="disabled")
         row.add(self.send_button)
         row.add(ttk.Button(row, text="Copy hex", command=self.copy_hex))
-        ttk.Button(left, text="Mission settings…", command=self.profile_dialog).pack(anchor="w", pady=(16, 0))
-        self.profile_label = tk.StringVar()
-        self.update_profile_label()
-        self.wrapped_label(left, textvariable=self.profile_label, style="Muted.TLabel").pack(fill="x", pady=8)
         self.wrapped_label(left, text="Raw binary stream · CRC-16/CCITT-FALSE",
                            style="Muted.TLabel").pack(fill="x", pady=4)
         bar = FlowFrame(right, style="Card.TFrame")
@@ -263,6 +295,18 @@ class App(tk.Tk):
         self.table.tag_configure("offline", foreground="#a4b4cd")
         self.table.bind("<<TreeviewSelect>>", self.select_packet)
         self.table.bind("<Configure>", lambda _: self.follow_traffic())
+        self.selected_payload_label = tk.StringVar(value="Payload data · select a packet")
+        ttk.Label(right, textvariable=self.selected_payload_label, foreground=ACCENT,
+                  font=("DejaVu Sans", 11, "bold")).pack(anchor="w", pady=(12, 5))
+        payload_box = ttk.Frame(right)
+        payload_box.pack(fill="x")
+        self.selected_payload = self.text_area(payload_box, 4)
+        self.selected_payload.configure(state="disabled")
+        payload_scroll = AutoScrollbar(payload_box, orient="vertical", command=self.selected_payload.yview)
+        payload_box.columnconfigure(0, weight=1)
+        self.selected_payload.grid(row=0, column=0, sticky="nsew")
+        payload_scroll.grid(row=0, column=1, sticky="ns")
+        self.selected_payload.configure(yscrollcommand=payload_scroll.set)
         ttk.Label(right, text="Selected packet details", style="Muted.TLabel").pack(anchor="w", pady=(12, 5))
         self.details = self.text_area(right, 6)
         self.details.pack(fill="both", expand=True)
@@ -331,7 +375,11 @@ class App(tk.Tk):
                                f"TM counter / destination ID sizes {p.tm_counter_bytes} / {p.tm_destination_bytes} B · timestamp {timestamp}")
 
     def select_pus(self, _=None):
+        if self.worker:
+            return
         code = PUS_VARIANTS[self.vars["pus"].get()]
+        self.connect_button.configure(state="normal")
+        self.mission_button.configure(state="normal")
         time_config = (CUCConfig(mode=MODES[0], coarse_bytes=4, fine_bytes=4, epoch=EPOCHS[1])
                        if code == 1 else CUCConfig())
         self.profile = replace(self.profile, code=code, tm_time_bytes=8, time_config=time_config)
@@ -346,7 +394,16 @@ class App(tk.Tk):
             self.preview()
 
     def preview(self):
+        missing_apid = not self.vars["apid"].get().strip()
+        if missing_apid:
+            self.apid_hint.place(x=6, rely=0.5, anchor="w")
+        else:
+            self.apid_hint.place_forget()
         try:
+            if self.vars["pus"].get() not in PUS_VARIANTS:
+                raise ValueError("Choose a PUS variant in section 00.")
+            if missing_apid:
+                raise ValueError("Enter an APID to prepare and send a TC.")
             values = {k: integer(self.vars[k].get()) for k in ("apid", "source", "service", "subtype")}
             values["sequence"] = integer(self.vars["seq"].get())
             values["ack"] = sum(mask for var, mask in self.acks if var.get())
@@ -416,6 +473,8 @@ class App(tk.Tk):
             self.preview()
             return
         try:
+            if self.vars["pus"].get() not in PUS_VARIANTS:
+                raise ValueError("Choose a PUS variant in section 00 before connecting.")
             if self.vars["transport"].get() == "TCP":
                 host = self.vars["host"].get().strip()
                 try:
@@ -439,6 +498,7 @@ class App(tk.Tk):
             self.worker.start()
             self.set_link_controls(False)
             self.pus_box.configure(state="disabled")
+            self.mission_button.configure(state="disabled")
             self.connect_button.configure(text="Disconnect")
             self.link_status.set("Connecting…")
         except ValueError as exc:
@@ -487,6 +547,7 @@ class App(tk.Tk):
                     self.connect_button.configure(text="Connect", state="normal")
                     self.set_link_controls(True)
                     self.pus_box.configure(state="readonly")
+                    self.mission_button.configure(state="normal")
                     if self.stream.buffer:
                         self.status.set(f"Disconnected · {len(self.stream.buffer)} incomplete bytes in RX buffer")
                     break
@@ -570,6 +631,25 @@ class App(tk.Tk):
             return
         record = next((r for r in self.records if r["id"] == selection[0]), None)
         if record:
+            payload_hex = record.get("payload")
+            if payload_hex is None:
+                payload_text = "Payload unavailable: see packet decoding details below."
+                title = "Payload data · unavailable"
+            else:
+                payload = bytes.fromhex(payload_hex)
+                title = f"{record['kind']} payload data · {len(payload)} bytes"
+                lines = []
+                for offset in range(0, len(payload), 16):
+                    chunk = payload[offset:offset + 16]
+                    ascii_text = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+                    lines.append(f"{offset:04X}  {chunk.hex(' ').upper():47}  {ascii_text}")
+                payload_text = "\n".join(lines) if lines else "Empty payload (0 bytes)."
+            self.selected_payload_label.set(title)
+            self.selected_payload.configure(state="normal")
+            self.selected_payload.delete("1.0", "end")
+            self.selected_payload.insert("1.0", payload_text)
+            self.selected_payload.yview_moveto(0)
+            self.selected_payload.configure(state="disabled")
             summary = [record['name'],
                        f"{record['kind']} · APID {record.get('apid', '?')} · sequence {record.get('sequence', '?')} · {record['length']} bytes",
                        f"CRC: {'OK' if record['crc_ok'] else 'INVALID'}"]
@@ -587,6 +667,8 @@ class App(tk.Tk):
 
     def import_hex(self):
         try:
+            if self.vars["pus"].get() not in PUS_VARIANTS:
+                raise ValueError("Choose a PUS variant in section 00 before decoding.")
             data = parse_hex(self.raw.get("1.0", "end"))
             if not data:
                 raise ValueError("Enter a hexadecimal stream.")
@@ -608,6 +690,10 @@ class App(tk.Tk):
         self.details.configure(state="normal")
         self.details.delete("1.0", "end")
         self.details.configure(state="disabled")
+        self.selected_payload_label.set("Payload data · select a packet")
+        self.selected_payload.configure(state="normal")
+        self.selected_payload.delete("1.0", "end")
+        self.selected_payload.configure(state="disabled")
 
     def export(self):
         filename = filedialog.asksaveasfilename(parent=self, defaultextension=".jsonl",
@@ -625,6 +711,9 @@ class App(tk.Tk):
         if self.worker:
             messagebox.showinfo("Mission settings", "Disconnect the link before changing mission settings.", parent=self)
             return
+        if self.vars["pus"].get() not in PUS_VARIANTS:
+            self.status.set("Choose a PUS variant in section 00 before changing mission settings.")
+            return
         dialog = tk.Toplevel(self)
         dialog.title("Mission settings")
         dialog.configure(bg=PANEL)
@@ -638,7 +727,7 @@ class App(tk.Tk):
         frame.pack(fill="both", expand=True)
         p = self.profile
         self.wrapped_label(frame, text=p.name, style="Heading.TLabel").pack(fill="x")
-        self.wrapped_label(frame, text="Choose the packet profile using the selector before Service.",
+        self.wrapped_label(frame, text="Choose the packet profile in section 00 before connecting.",
                   style="Muted.TLabel").pack(fill="x", pady=(8, 16))
         for label, size in (("TC source ID field size", p.tc_source_bytes),
                             ("TM message type counter field size", p.tm_counter_bytes),

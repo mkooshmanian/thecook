@@ -64,7 +64,7 @@ class Profile:
 def build_tc(apid=812, sequence=0, service=17, subtype=1, source=0,
              ack=9, payload=b"", profile=Profile()) -> bytes:
     for name, value, upper in (("APID", apid, 2047), ("Sequence", sequence, 16383),
-                               ("Service", service, 255), ("Subtype", subtype, 255),
+                               ("Service", service, 255), ("Subservice", subtype, 255),
                                ("ACK", ack, 15)):
         if not 0 <= value <= upper:
             raise ValueError(f"{name} must be between 0 and {upper}.")

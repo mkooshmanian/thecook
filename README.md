@@ -7,6 +7,8 @@ A desktop dashboard for **cooking PUS telecommands** and inspecting telemetry
 received through a serial port or a TCP connection. Built with Python, Tkinter
 and pyserial.
 
+![The Cook dashboard with mission configuration, telecommand composer and telemetry traffic](assets/thecook-dashboard.png)
+
 ## License
 
 The application source code is licensed under the [MIT License](LICENSE).
@@ -153,6 +155,10 @@ Turn it off to inspect older entries while packets keep arriving; turn it on to
 return to the latest entries. It also follows the last entry when changing a
 filter, without changing the selected packet.
 
+0. Choose a **PUS variant** in **00 Mission configuration**, then adjust
+   **Mission settings…** if needed. The selector initially displays **Please select…**; choosing
+   one is required before connecting or decoding an offline stream. Mission
+   configuration and communication share the top band in a 1:2 split.
 1. Choose **Serial** or **TCP** in **01 Communication link**. The
    settings change immediately with the selected transport:
 
@@ -164,14 +170,17 @@ filter, without changing the selected packet.
      are **localhost:4444**. The Cook connects as a TCP client.
 
    Click **Connect**. Disconnect before changing transport or connection settings;
-   values are retained when switching between transports.
-2. Select the packet profile, then enter the APID, sequence count, source ID,
-   service, subtype and application data. Use the **Hexadecimal / ASCII** selector
+   values are retained when switching between transports. PUS and mission
+   settings are locked until the link is disconnected.
+2. Enter the APID, sequence count, source ID,
+   service, subservice and application data. Use the **Hexadecimal / ASCII** selector
    to choose how the application data is interpreted (Hexadecimal by default).
    Switching the selector reinterprets the current text; it does not convert it.
    ASCII sends literal characters, including spaces and line breaks, with no
    added terminator. Non-ASCII characters such as accented letters are rejected.
    The complete TC preview remains hexadecimal in both modes.
+   APID starts empty with a muted placeholder. Sending stays disabled until a valid
+   APID (0–2047) is entered and the link is connected.
    Numeric fields accept decimal values or hexadecimal values
    with the `0x` prefix.
 3. Review the preview and click **Send TC**. Packet length and CRC are calculated
@@ -179,7 +188,9 @@ filter, without changing the selected packet.
    there is no segmentation setting. The sequence count advances modulo 16384
    after the complete packet has been written to the link. This write
    confirmation is not a satellite acknowledgement.
-4. Select a log entry to inspect its fields, raw bytes, received/calculated CRC
+4. Select a log entry to view its payload in a dedicated hexadecimal / ASCII
+   area with byte offsets and a byte count, above the complete packet details.
+   Those details include fields, raw bytes, received/calculated CRC
    and, for TM(1,1–8), the Request ID of the referenced TC.
 
 The offline input accepts concatenated packets or successive fragments, using a
@@ -229,7 +240,7 @@ In the PUS-C profile, source and destination identifiers and the TM message type
 counter each occupy **2 bytes**. A source ID value of 0 is therefore encoded as
 `0000`; the field's size and its numeric value are different settings. Mission
 settings shows the field sizes for the selected profile and configures timestamp
-handling. The generic TM layout after the PUS control byte, service and subtype
+handling. The generic TM layout after the PUS control byte, service and subservice
 is counter → destination ID → timestamp → application data → CRC.
 
 This TC(17,1) is reproduced exactly (APID 85, source 0, sequence 0, ACK 0x9):
